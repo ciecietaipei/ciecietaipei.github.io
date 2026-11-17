@@ -191,7 +191,7 @@
                 <div class="space-y-4 mt-2 border-t border-dark-700 pt-4">
                     <div><label class="block text-sm text-gray-400 mb-1">聯絡姓名 Name *</label><input type="text" id="custName" class="w-full bg-dark-800 border border-dark-700 text-white rounded-lg p-3 focus:outline-none focus:border-gold-500" placeholder="ex. 王小明"></div>
                     <div><label class="block text-sm text-gray-400 mb-1">手機號碼 Phone *</label><input type="tel" id="custTel" class="w-full bg-dark-800 border border-dark-700 text-white rounded-lg p-3 focus:outline-none focus:border-gold-500" placeholder="ex. 0912345678"></div>
-                    <div><label class="block text-sm text-gray-400 mb-1">電子信箱 E-mail (選填)</label><input type="email" id="custEmail" class="w-full bg-dark-800 border border-dark-700 text-white rounded-lg p-3 focus:outline-none focus:border-gold-500" placeholder="example@gmail.com"></div>
+                    <div><label class="block text-sm text-gray-400 mb-1">電子信箱 E-mail *</label><input type="email" id="custEmail" class="w-full bg-dark-800 border border-dark-700 text-white rounded-lg p-3 focus:outline-none focus:border-gold-500" placeholder="example@gmail.com"></div>
                     <div><label class="block text-sm text-gray-400 mb-1">備註 Remarks</label><textarea id="custRemarks" class="w-full bg-dark-800 border border-dark-700 text-white rounded-lg p-3 focus:outline-none focus:border-gold-500" rows="2" placeholder="過敏/特殊需求"></textarea></div>
                 </div>
             </div>
@@ -217,7 +217,7 @@
     // 1. 全域常數與狀態
     // ==========================================
     const MY_LIFF_ID = "2008934010-6z7iElYg";
-    const API_BASE_URL = "https://deeplearning101-api-ciecietaipei.hf.space";
+    const API_BASE_URL = "https://script.google.com/macros/s/AKfycbyLtKn1-3ZdrObYg4aqrLJhoasccog9xlrGzffZwY8doVZpS8a9fISgTJybhYsI0dIt/exec";
 
     const DINE_IN_HOURS = { start: 18.5, end_weekday: 25.5, end_weekend: 26.5 };
 
@@ -293,39 +293,33 @@
         updateTimeSlots();
     }
 
+    // 時段清單與後端「設定」分頁一致 (18:30 起每半小時至 23:30)，不再呼叫庫存 API
+    const BOOKING_SLOTS = ['18:30', '19:00', '19:30', '20:00', '20:30', '21:00',
+                           '21:30', '22:00', '22:30', '23:00', '23:30'];
+
     function updateTimeSlots() {
         const dateSelect = document.getElementById('dateSelect');
         const timeSelect = document.getElementById('timeSelect');
         if (!dateSelect.value) return;
 
-        const selectedDate = new Date(dateSelect.value);
         const now = new Date();
         const isToday = (dateSelect.value === `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
-        const isWeekend = (selectedDate.getDay() === 0 || selectedDate.getDay() === 6);
 
-        const endHour = isWeekend ? DINE_IN_HOURS.end_weekend : DINE_IN_HOURS.end_weekday;
-        let slots = [];
-        for (let v = DINE_IN_HOURS.start; v <= endHour; v += 0.5) {
-            slots.push({
-                display: `${String(Math.floor(v) % 24).padStart(2, '0')}:${(v % 1 !== 0) ? '30' : '00'}`,
-                val: v
-            });
-        }
-
+        let slots = BOOKING_SLOTS.slice();
         if (isToday) {
+            // 今天只保留至少 30 分鐘後的時段
             const currentVal = now.getHours() + (now.getMinutes() / 60);
-            if (now.getHours() >= 0 && now.getHours() < 5) {
-                slots = slots.filter(s => s.val >= DINE_IN_HOURS.start);
-            } else {
-                slots = slots.filter(s => s.val > (currentVal + 0.5));
-            }
+            slots = slots.filter(s => {
+                const parts = s.split(':');
+                return (+parts[0]) + (+parts[1]) / 60 > currentVal + 0.5;
+            });
         }
 
         if (slots.length === 0) {
             timeSelect.innerHTML = `<option value="">-- 該日已無可選時段 --</option>`;
             timeSelect.disabled = true;
         } else {
-            timeSelect.innerHTML = slots.map(s => `<option value="${s.display}">${s.display}</option>`).join('');
+            timeSelect.innerHTML = slots.map(s => `<option value="${s}">${s}</option>`).join('');
             timeSelect.disabled = false;
         }
         updateBottomBar();
@@ -397,14 +391,19 @@
     function validateForm() {
         const name = document.getElementById('custName').value.trim();
         const tel = document.getElementById('custTel').value.trim();
+        const email = document.getElementById('custEmail').value.trim();
         const timeEl = document.getElementById('timeSelect');
         const time = timeEl ? timeEl.value : '';
-        if (!name || !tel || !time) {
-            alert("⚠️ 請完整填寫姓名與電話，並確保已選擇時段。");
+        if (!name || !tel || !email || !time) {
+            alert("⚠️ 請完整填寫姓名、電話與 Email，並確保已選擇時段。");
             return false;
         }
         if ((tel.match(/\d/g) || []).length < 6) {
             alert("⚠️ 電話號碼格式錯誤。");
+            return false;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            alert("⚠️ Email 格式錯誤。");
             return false;
         }
         return true;
@@ -542,40 +541,28 @@
         btn.disabled = true;
 
         const payload = {
-            service_type: state.service,
-            name: document.getElementById('custName').value,
-            tel: document.getElementById('custTel').value,
-            email: document.getElementById('custEmail').value,
-            remarks: document.getElementById('custRemarks').value,
+            source: 'web',
+            name: document.getElementById('custName').value.trim(),
+            phone: document.getElementById('custTel').value.trim(),
+            email: document.getElementById('custEmail').value.trim(),
+            remarks: document.getElementById('custRemarks').value.trim(),
             date: document.getElementById('dateSelect').value,
             time: document.getElementById('timeSelect').value,
-            line_id: state.lineId,
             pax: state.pax
         };
 
         try {
-            const response = await fetch(`${API_BASE_URL}/api/submit_booking`, {
+            // 送 Apps Script Web App：用 text/plain 避免 CORS 預檢 (比照健康餐點餐頁)
+            const response = await fetch(API_BASE_URL, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify(payload)
             });
 
-            if (!response.ok) {
-                let errorMsg = `HTTP ${response.status}`;
-                try {
-                    const errorData = await response.json();
-                    errorMsg = errorData.detail || errorMsg;
-                } catch (e) {
-                    errorMsg = await response.text() || errorMsg;
-                }
-                throw new Error(errorMsg);
-            }
-
             const result = await response.json();
 
-            if (result.status === 'success') {
+            if (result.ok) {
                 // 預訂轉換追蹤：訂位送出成功時觸發 GA4 關鍵事件 click_booking
-                // （2026-10-01 補上：7/9 預訂流程重做時遺漏，導致轉換歸零）
                 if (typeof gtag === 'function') {
                     gtag('event', 'click_booking', {
                         'event_category': 'Booking',
@@ -593,11 +580,11 @@
                 document.getElementById('confirmationView').classList.remove('hidden-view');
                 document.getElementById('confirmLoading').classList.add('hidden-view');
                 document.getElementById('confirmSuccess').classList.remove('hidden-view');
-                document.getElementById('confirmTitle').innerText = '訂位申請已送出！';
-                document.getElementById('confirmDesc').innerText = '我們將盡快與您確認，請留意 Email 或 LINE 通知，感謝您。';
+                document.getElementById('confirmTitle').innerText = '訂位完成！';
+                document.getElementById('confirmDesc').innerText = `訂位已成立，編號 ${result.bookingId}。完成通知已寄到您的 Email，信中附有取消連結，期待您的光臨。`;
                 lucide.createIcons();
             } else {
-                throw new Error(result.detail || '發生未知錯誤');
+                throw new Error(result.message || '發生未知錯誤');
             }
         } catch (error) {
             alert(`❌ 送出失敗：${error.message}`);
