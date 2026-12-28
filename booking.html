@@ -145,6 +145,14 @@
         電話訂位：<a href="tel:+886227093446" style="color:#ffc107;">02-2709-3446</a>（5 位以上請電話訂位）<br>
         <a href="./foods.html" style="color:#ffc107;">查看餐點菜單</a>・<a href="./drinks.html" style="color:#ffc107;">查看飲品酒單</a></p>
     </section>
+            <!-- 暫停訂位公告（由 booking-config.json 控制） -->
+            <div id="pausedView" class="p-6 md:p-10 flex flex-col items-center justify-center fade-in hidden-view min-h-[400px] text-center">
+                <h2 class="text-3xl font-bold text-gold-500 mb-4">暫停接受線上訂位</h2>
+                <p id="pausedMessage" class="text-gray-400 mb-6">目前暫停接受線上訂位，敬請見諒。</p>
+                <a href="tel:+886227093446" class="px-8 py-3 bg-gold-500 text-black font-bold rounded-full hover:bg-gold-400 transition">電話訂位 02-2709-3446</a>
+                <button onclick="window.location.href='./index.html'" class="mt-4 px-8 py-3 bg-dark-800 border border-gold-500 text-gold-500 rounded-full hover:bg-gold-500 hover:text-black transition">返回首頁</button>
+            </div>
+
             <!-- View 1: 選擇服務 -->
             <div id="view1" class="p-6 md:p-10 flex flex-col gap-6 fade-in h-full justify-center mt-8">
                 <div class="text-center mb-6">
@@ -229,14 +237,45 @@
 
     let state = { view: 1, service: null, pax: 2, lineId: "" };
 
+    // 訂位開關設定（booking-config.json，店家改該檔即可，不需改程式）
+    // paused: 全站暫停；closedDates: 公休/包場日；fullDates: 整日額滿；
+    // fullSlots: 指定日期已額滿時段，格式 {"2026-12-31": ["20:00","20:30"]}
+    let bookingConfig = { paused: false, pausedMessage: "", closedDates: [], fullDates: [], fullSlots: {} };
+
+    async function loadBookingConfig() {
+        try {
+            const r = await fetch('./booking-config.json?t=' + Date.now(), { cache: 'no-store' });
+            if (r.ok) bookingConfig = Object.assign(bookingConfig, await r.json());
+        } catch (e) { /* 設定檔讀不到時維持開放，不擋訂位 */ }
+        if (bookingConfig.paused) {
+            document.getElementById('view1').classList.add('hidden-view');
+            document.getElementById('view2').classList.add('hidden-view');
+            document.getElementById('bottomBar').classList.add('hidden-view');
+            if (bookingConfig.pausedMessage) {
+                document.getElementById('pausedMessage').innerText = bookingConfig.pausedMessage;
+            }
+            document.getElementById('pausedView').classList.remove('hidden-view');
+            return false;
+        }
+        return true;
+    }
+
+    function dateStatus(dateStr) {
+        if ((bookingConfig.closedDates || []).includes(dateStr)) return 'closed';
+        if ((bookingConfig.fullDates || []).includes(dateStr)) return 'full';
+        return 'open';
+    }
+
     // ==========================================
     // 2. 系統初始化與 Webhook 攔截
     // ==========================================
-    document.addEventListener("DOMContentLoaded", () => {
+    document.addEventListener("DOMContentLoaded", async () => {
         const urlParams = new URLSearchParams(window.location.search);
         const action = urlParams.get('action');
         if (action) { handleUrlWebhook(urlParams); return; }
         initLiff();
+        const open = await loadBookingConfig();
+        if (!open) return;
         initDateSelect();
         // 從首頁「立即預訂」懸浮鈕 / 底部導覽「訂位」進來（?book=1）：直接跳到填寫表單，跳過選擇服務頁
         if (urlParams.get('book') === '1') { selectService('dine-in'); }
@@ -293,9 +332,14 @@
             let y = d.getFullYear();
             let m = String(d.getMonth() + 1).padStart(2, '0');
             let day = String(d.getDate()).padStart(2, '0');
-            html += `<option value="${y}-${m}-${day}">${y}-${m}-${day} ${weekdays[d.getDay()]}</option>`;
+            const ds = `${y}-${m}-${day}`;
+            const st = dateStatus(ds);
+            const label = st === 'closed' ? '（公休/包場）' : (st === 'full' ? '（已額滿）' : '');
+            html += `<option value="${ds}"${st !== 'open' ? ' disabled' : ''}>${ds} ${weekdays[d.getDay()]}${label}</option>`;
         }
         dateSelect.innerHTML = html;
+        const firstOpen = [...dateSelect.options].find(o => !o.disabled);
+        if (firstOpen) dateSelect.value = firstOpen.value;
         updateTimeSlots();
     }
 
@@ -321,11 +365,18 @@
             });
         }
 
-        if (slots.length === 0) {
-            timeSelect.innerHTML = `<option value="">-- 該日已無可選時段 --</option>`;
+        const fullToday = (bookingConfig.fullSlots || {})[dateSelect.value] || [];
+        const openSlots = slots.filter(s => !fullToday.includes(s));
+        if (slots.length === 0 || openSlots.length === 0) {
+            timeSelect.innerHTML = `<option value="">-- 該日已額滿 --</option>`;
             timeSelect.disabled = true;
         } else {
-            timeSelect.innerHTML = slots.map(s => `<option value="${s}">${s}</option>`).join('');
+            timeSelect.innerHTML = slots.map(s =>
+                fullToday.includes(s)
+                    ? `<option value="${s}" disabled>${s}（已額滿）</option>`
+                    : `<option value="${s}">${s}</option>`
+            ).join('');
+            timeSelect.value = openSlots[0];
             timeSelect.disabled = false;
         }
         updateBottomBar();
@@ -539,6 +590,16 @@
 
     async function handleMainAction() {
         if (!validateForm()) return;
+        // 送出前再查一次設定，避免填表期間店家剛關閉/額滿
+        const stillOpen = await loadBookingConfig();
+        const d = document.getElementById('dateSelect').value;
+        const t = document.getElementById('timeSelect').value;
+        const fullToday = (bookingConfig.fullSlots || {})[d] || [];
+        if (!stillOpen || dateStatus(d) !== 'open' || fullToday.includes(t)) {
+            alert('⚠️ 很抱歉，該日期/時段剛額滿或暫停訂位，請改選其他時段或電話訂位 02-2709-3446。');
+            initDateSelect();
+            return;
+        }
 
         const btn = document.getElementById('mainActionBtn');
         const originalText = btn.innerText;
