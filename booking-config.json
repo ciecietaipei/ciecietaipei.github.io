@@ -1,1 +1,10 @@
-{"_說明":"改這個檔就能控制訂位，不需改程式。paused=true 全站暫停；closedDates 公休或包場日；fullDates 整日額滿；fullSlots 指定日期已額滿的時段。日期格式 YYYY-MM-DD，時段用 24 小時制如 20:00。","closedDates":[],"fullDates":[],"fullSlots":{},"paused":false,"pausedMessage":"目前暫停接受線上訂位，敬請見諒。訂位請撥 02-2709-3446。"}
+{
+  "_說明": "改這個檔就能控制訂位，不需改程式。paused=true 全站暫停；closedDates 公休或包場日；fullDates 整日額滿；fullSlots 指定日期已額滿的時段。日期格式 YYYY-MM-DD，時段用 24 小時制如 20:00。",
+  "closedDates": [],
+  "fullDates": [
+    "2026-12-31"
+  ],
+  "fullSlots": {},
+  "paused": false,
+  "pausedMessage": "目前暫停接受線上訂位，敬請見諒。訂位請撥 02-2709-3446。"
+}
