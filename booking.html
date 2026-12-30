@@ -588,7 +588,21 @@
 
     */
 
+
+    // GA4 訂位漏斗埋點：form_start（首次互動）/ order_submit（按送出）
+    (function () {
+        var started = false;
+        document.addEventListener('focusin', function (e) {
+            if (started) return;
+            if (e.target && ['custName','custTel','custEmail','custRemarks','dateSelect','timeSelect'].indexOf(e.target.id) >= 0) {
+                started = true;
+                if (typeof gtag === 'function') gtag('event', 'form_start', {'event_category': 'Booking', 'event_label': 'booking_form'});
+            }
+        });
+    })();
+
     async function handleMainAction() {
+        if (typeof gtag === 'function') gtag('event', 'order_submit', {'event_category': 'Booking', 'event_label': 'booking_submit_attempt'});
         if (!validateForm()) return;
         // 送出前再查一次設定，避免填表期間店家剛關閉/額滿
         const stillOpen = await loadBookingConfig();
